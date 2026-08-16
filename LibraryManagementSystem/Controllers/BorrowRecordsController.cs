@@ -1,10 +1,8 @@
 ﻿using LibraryManagementSystem.Data;
-using LibraryManagementSystem.DTO.Books;
 using LibraryManagementSystem.DTO.BorrowRecords;
 using LibraryManagementSystem.Models;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
-using System.Net;
 
 namespace LibraryManagementSystem.Controllers
 {
@@ -26,8 +24,6 @@ namespace LibraryManagementSystem.Controllers
         {
             var records = await _context.Borrowings
                 .AsNoTracking()
-                .Include(x => x.Book)
-                .Include(x => x.Member)
                 .Select(x => new BorrowRecordResponseDto
                 {
                     Id = x.Id,
@@ -50,8 +46,6 @@ namespace LibraryManagementSystem.Controllers
         {
             var record = await _context.Borrowings
                 .AsNoTracking()
-                .Include(x => x.Book)
-                .Include(x => x.Member)
                 .Where(x => x.Id == id)
                 .Select(x => new BorrowRecordResponseDto
                 {
@@ -76,14 +70,12 @@ namespace LibraryManagementSystem.Controllers
             return Ok(record);
         }
 
-        //GET /api/Borrowings/book/5
+        //GET /api/borrow-records/book/5
         [HttpGet("book/{bookId}")]
         public async Task<ActionResult<IEnumerable<BorrowRecordResponseDto>>> GetByBookId(int bookId)
         {
             var borrowings = await _context.Borrowings
                 .AsNoTracking()
-                .Include(x => x.Book)
-                .Include(x => x.Member)
                 .Where(x => x.BookId == bookId)
                 .Select(x => new BorrowRecordResponseDto
                 {
@@ -97,25 +89,23 @@ namespace LibraryManagementSystem.Controllers
                 })
                 .ToListAsync();
 
-            if (borrowings == null)
+            if (!borrowings.Any())
             {
                 return NotFound(new
                 {
-                    message = $"Borrow record with Book ID {bookId} was not found."
+                    message = $"No borrow records found for Book ID {bookId}."
                 });
             }
 
             return Ok(borrowings);
         }
 
-        //GET /api/Borrowings/member/2
+        //GET /api/borrow-records/member/2
         [HttpGet("member/{memberId}")]
         public async Task<ActionResult<IEnumerable<BorrowRecordResponseDto>>> GetByMemberId(int memberId)
         {
             var borrowings = await _context.Borrowings
                 .AsNoTracking()
-                .Include(x => x.Book)
-                .Include(x => x.Member)
                 .Where(x => x.MemberId == memberId)
                 .Select(x => new BorrowRecordResponseDto
                 {
@@ -129,11 +119,11 @@ namespace LibraryManagementSystem.Controllers
                 })
                 .ToListAsync();
 
-            if (borrowings == null)
+            if (!borrowings.Any())
             {
                 return NotFound(new
                 {
-                    message = $"Borrow record with Member ID {memberId} was not found."
+                    message = $"No borrow records found for Member ID {memberId}."
                 });
             }
 
@@ -244,10 +234,21 @@ namespace LibraryManagementSystem.Controllers
             return NoContent();
         }
 
-        //PUT /api/BorrowRecords/member/2/return
+        //PUT /api/borrow-records/member/2/return
         [HttpPut("member/{memberId}/return")]
         public async Task<IActionResult> ReturnBooksByMemberId(int memberId)
         {
+            var memberExists = await _context.Members
+            .AnyAsync(x => x.Id == memberId);
+
+            if (!memberExists)
+            {
+                return NotFound(new
+                {
+                    message = $"Member with ID {memberId} was not found."
+                });
+            }
+
             var borrowRecords = await _context.Borrowings
                 .Include(x => x.Book)
                 .Where(x => x.MemberId == memberId && x.ReturnedAt == null)
@@ -258,10 +259,13 @@ namespace LibraryManagementSystem.Controllers
                 return NotFound("No borrowed books found for this member.");
             }
 
+            var now = DateTime.UtcNow;
+
             foreach (var record in borrowRecords)
             {
-                record.ReturnedAt = DateTime.UtcNow;
+                record.ReturnedAt = now;
                 record.Book.IsAvailable = true;
+                record.Book.UpdatedAt = now;
             }
 
             await _context.SaveChangesAsync();
